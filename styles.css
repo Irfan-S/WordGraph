@@ -36,6 +36,11 @@
 	fill: var(--text-normal);
 	pointer-events: none;
 	user-select: none;
+	transition: opacity 0.15s;
+}
+
+.node-group:hover .node-label {
+	opacity: 1 !important;
 }
 
 .graph-link {
@@ -86,7 +91,6 @@
 	color: var(--text-muted);
 	background: var(--background-secondary);
 	border: 1px solid var(--background-modifier-border);
-	margin-bottom: 4px;
 }
 
 .wg-controls-toggle:hover {
@@ -174,6 +178,23 @@
 
 .wg-checkbox-label input[type="checkbox"] {
 	margin: 0;
+}
+
+.wg-rebuild-btn {
+	width: 100%;
+	margin-top: 8px;
+	padding: 6px 0;
+	font-size: 12px;
+	color: var(--text-normal);
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border: none;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.wg-rebuild-btn:hover {
+	filter: brightness(1.1);
 }
 
 .wg-separator {

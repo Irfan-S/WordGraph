@@ -44,6 +44,29 @@ The plugin computes **cosine similarity** between every pair of notes using thei
 
 The similarity computation uses an inverted index to efficiently find candidate pairs (only notes sharing at least one rare word are compared), avoiding O(n^2) brute-force comparison.
 
+## Controls
+
+### In-Graph Controls
+
+Both graph views include a control panel (gear icon, top-left) with real-time sliders for:
+
+- **Center force** — how strongly nodes pull toward the center
+- **Repel force** — how strongly nodes push apart
+- **Link distance** — target distance between connected nodes
+- **Link thickness / opacity** — visual weight of edges
+- **Node size** — scale factor for all nodes
+- **Label zoom threshold** — zoom level at which labels become visible (labels fade in as you zoom closer, hover any node to see its label at any zoom)
+- **Note / Word label toggles** — show or hide labels by type
+- **Rebuild graph** button — re-scan the vault and regenerate the graph
+
+### Navigation
+
+- **Mouse drag** — pan the graph
+- **Scroll wheel** — zoom in/out
+- **Arrow keys** — smooth continuous panning (click the graph first to focus)
+- **Click node** — highlight connections (word graph) or open note (note nodes)
+- **Right-click word** — add to stopword list
+
 ## Project Structure
 
 ```
@@ -55,7 +78,6 @@ src/
 
   tfidf.ts           Pure computation module (no Obsidian API dependency).
                      tokenize() — cleans markdown and splits on Unicode boundaries.
-                     buildWordIndex() — maps words to document sets.
                      filterRareWords() — applies IDF threshold, min frequency,
                      and max word cap.
 
@@ -70,8 +92,8 @@ src/
                      for missing links.
 
   graphView.ts       Custom ItemView for the Word Graph. D3 force-directed layout
-                     with pan/zoom/drag, node highlighting, tooltips, right-click
-                     stopword addition, and an in-view control panel.
+                     with pan/zoom/drag/keyboard nav, node highlighting, tooltips,
+                     right-click stopword addition, and an in-view control panel.
 
   missingLinksView.ts Custom ItemView for Missing Links. Same D3 rendering with
                      similarity-weighted edges, edge hover tooltips showing shared
@@ -110,6 +132,7 @@ npm run build  # production build with type-checking
 2. Run **"Build Word Graph"** to scan your vault
 3. Run **"Open Word Graph"** or **"Open Missing Links"** to view the results
 4. Use the gear icon (top-left of the graph) to adjust display settings in real-time
+5. Click **"Rebuild graph"** inside the settings panel to re-scan after vault changes
 
 You can also click the fork icon in the ribbon to open the Word Graph.
 
@@ -124,7 +147,7 @@ You can also click the fork icon in the ribbon to open the Word Graph.
 | Max missing links | 100 | Cap on note pairs shown |
 | Auto-rebuild | Off | Rebuild automatically when vault changes (30s debounce) |
 
-Graph physics (center force, repel force, link distance) and display settings (node size, link thickness/opacity, labels) are adjustable from the in-view control panel.
+Graph physics (center force, repel force, link distance) and display settings (node size, link thickness/opacity, label zoom threshold) are adjustable from the in-view control panel.
 
 ## Performance
 
@@ -133,6 +156,7 @@ Graph physics (center force, repel force, link distance) and display settings (n
 - Content hashing enables **incremental rebuilds** — only changed files are re-tokenized
 - Similarity uses inverted index lookup, not brute-force O(n^2) comparison
 - Max word/pair caps prevent graph rendering from bogging down
+- Collision radius scales with node count to balance readability and density
 
 Tested on vaults with 500+ notes.
 

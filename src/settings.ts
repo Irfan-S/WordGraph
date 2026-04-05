@@ -17,6 +17,7 @@ export interface WordGraphSettings {
 	centerForce: number;
 	nodeScale: number;
 	linkOpacity: number;
+	labelScale: number;
 	// Missing links settings
 	similarityThreshold: number;
 	maxMissingLinks: number;
@@ -37,6 +38,7 @@ export const DEFAULT_SETTINGS: WordGraphSettings = {
 	centerForce: 0.5,
 	nodeScale: 1,
 	linkOpacity: 0.5,
+	labelScale: 0.5,
 	// Missing links defaults
 	similarityThreshold: 0.3,
 	maxMissingLinks: 100,

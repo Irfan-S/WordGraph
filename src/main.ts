@@ -1,6 +1,6 @@
 import { Plugin, Notice, TFile, EventRef, debounce } from "obsidian";
 import { WordGraphSettings, DEFAULT_SETTINGS, WordGraphSettingTab } from "./settings";
-import { buildWordIndex, filterRareWords, type WordEntry } from "./tfidf";
+import { tokenize, filterRareWords, type WordEntry } from "./tfidf";
 import { buildGraphData, buildMissingLinksGraphData, type GraphData } from "./graphData";
 import { WordGraphView, VIEW_TYPE_WORD_GRAPH } from "./graphView";
 import { MissingLinksView, VIEW_TYPE_MISSING_LINKS } from "./missingLinksView";
@@ -250,7 +250,6 @@ export default class WordGraphPlugin extends Plugin {
 
 			// Then process changed files
 			for (const [filePath, content] of fileContents) {
-				const { tokenize } = await import("./tfidf");
 				const tokens = tokenize(content, stopwordSet);
 				const uniqueWords = [...new Set(tokens)];
 				newWordSets[filePath] = uniqueWords;

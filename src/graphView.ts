@@ -31,6 +31,7 @@ export class WordGraphView extends ItemView {
 	private linkSelection: LinkSel | null = null;
 	private radiusScale: ScaleLinear<number, number> | null = null;
 	private panelOpen = true;
+	private currentZoomScale = 1;
 
 	constructor(leaf: WorkspaceLeaf, plugin: WordGraphPlugin) {
 		super(leaf);
@@ -144,9 +145,43 @@ export class WordGraphView extends ItemView {
 			.scaleExtent([0.1, 8])
 			.on("zoom", (event) => {
 				g.attr("transform", event.transform.toString());
+				this.currentZoomScale = event.transform.k;
+				this.updateLabelOpacity();
 			});
 		svgSelection.call(zoomBehavior);
 		svgSelection.call(zoomBehavior.transform, zoomIdentity);
+
+		// Arrow key navigation (smooth continuous panning)
+		container.setAttribute("tabindex", "-1");
+		container.style.outline = "none";
+		svgSelection.on("mousedown.focus", () => container.focus());
+		const keysDown = new Set<string>();
+		let panFrame = 0;
+		const panLoop = () => {
+			const speed = 5 / this.currentZoomScale;
+			let dx = 0, dy = 0;
+			if (keysDown.has("ArrowUp")) dy += speed;
+			if (keysDown.has("ArrowDown")) dy -= speed;
+			if (keysDown.has("ArrowLeft")) dx += speed;
+			if (keysDown.has("ArrowRight")) dx -= speed;
+			if (dx !== 0 || dy !== 0) {
+				svgSelection.call(zoomBehavior.translateBy, dx, dy);
+			}
+			if (keysDown.size > 0) panFrame = requestAnimationFrame(panLoop);
+		};
+		this.registerDomEvent(container, "keydown", (e: KeyboardEvent) => {
+			if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+			e.preventDefault();
+			e.stopPropagation();
+			if (!keysDown.has(e.key)) {
+				keysDown.add(e.key);
+				if (keysDown.size === 1) panFrame = requestAnimationFrame(panLoop);
+			}
+		});
+		this.registerDomEvent(container, "keyup", (e: KeyboardEvent) => {
+			keysDown.delete(e.key);
+			if (keysDown.size === 0) cancelAnimationFrame(panFrame);
+		});
 
 		// Click on background clears highlight
 		svgSelection.on("click", () => {
@@ -221,17 +256,22 @@ export class WordGraphView extends ItemView {
 
 		nodeSelection
 			.on("mouseenter", (event, d) => {
-				let content: string;
+				const el = tooltip.node() as HTMLElement;
+				el.empty();
 				if (d.type === "note") {
-					content = d.filePath || d.label;
+					el.appendText(d.filePath || d.label);
 				} else {
-					content = `<strong>${d.label}</strong><br>IDF: ${d.idf?.toFixed(2)}<br>Found in ${d.docFrequency} notes`;
+					el.createEl("strong", { text: d.label });
+					el.createEl("br");
+					el.appendText(`IDF: ${d.idf?.toFixed(2)}`);
+					el.createEl("br");
+					el.appendText(`Found in ${d.docFrequency} notes`);
 				}
+				const rect = container.getBoundingClientRect();
 				tooltip
 					.style("display", "block")
-					.html(content)
-					.style("left", event.offsetX + 12 + "px")
-					.style("top", event.offsetY - 10 + "px");
+					.style("left", event.clientX - rect.left + 12 + "px")
+					.style("top", event.clientY - rect.top - 10 + "px");
 			})
 			.on("mouseleave", () => {
 				tooltip.style("display", "none");
@@ -265,6 +305,7 @@ export class WordGraphView extends ItemView {
 		this.setupDrag(nodeSelection);
 
 		// Force simulation
+		const collidePad = Math.min(30, 300 / (this.data.nodes.length || 1));
 		this.simulation = forceSimulation<GraphNode, GraphLink>(this.data.nodes)
 			.force(
 				"link",
@@ -277,8 +318,8 @@ export class WordGraphView extends ItemView {
 			.force(
 				"collide",
 				forceCollide<GraphNode>().radius((d) => {
-					if (d.type === "word" && d.idf != null) return radiusScale(d.idf) + 2;
-					return 5 * s.nodeScale + 2;
+					if (d.type === "word" && d.idf != null) return radiusScale(d.idf) + collidePad;
+					return 5 * s.nodeScale + collidePad;
 				})
 			)
 			.on("tick", () => {
@@ -297,7 +338,6 @@ export class WordGraphView extends ItemView {
 	private buildControlPanel(container: HTMLElement, _width: number): void {
 		const panel = container.createEl("div", { cls: "wg-controls" });
 
-		// Toggle button
 		const toggle = panel.createEl("div", { cls: "wg-controls-toggle" });
 		toggle.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 		toggle.addEventListener("click", () => {
@@ -340,6 +380,11 @@ export class WordGraphView extends ItemView {
 			this.updateNodeSize();
 		});
 
+		this.addSlider(body, "Label zoom threshold", s.labelScale, 0, 2, 0.1, (v) => {
+			this.plugin.settings.labelScale = v;
+			this.updateLabelOpacity();
+		});
+
 		// Label toggles
 		const labelSection = body.createEl("div", { cls: "wg-control-row" });
 
@@ -359,6 +404,12 @@ export class WordGraphView extends ItemView {
 		wordCheck.addEventListener("change", () => {
 			this.plugin.settings.showWordLabels = wordCheck.checked;
 			this.updateLabels();
+		});
+
+		// Rebuild button
+		const rebuildBtn = body.createEl("button", { text: "Rebuild graph", cls: "wg-rebuild-btn" });
+		rebuildBtn.addEventListener("click", () => {
+			this.plugin.buildGraph();
 		});
 
 		// Save on any interaction end (mouseup on sliders)
@@ -453,11 +504,12 @@ export class WordGraphView extends ItemView {
 		});
 
 		// Update collision radius
+		const pad = Math.min(30, 300 / ((this.data?.nodes.length) || 1));
 		this.simulation.force(
 			"collide",
 			forceCollide<GraphNode>().radius((d) => {
-				if (d.type === "word" && d.idf != null) return rs(d.idf) + 2;
-				return 5 * s.nodeScale + 2;
+				if (d.type === "word" && d.idf != null) return rs(d.idf) + pad;
+				return 5 * s.nodeScale + pad;
 			})
 		);
 		this.simulation.alpha(0.3).restart();
@@ -472,6 +524,15 @@ export class WordGraphView extends ItemView {
 			return d.label.length > 25 ? d.label.substring(0, 22) + "..." : d.label;
 		});
 		this.plugin.saveSettings();
+	}
+
+	private updateLabelOpacity(): void {
+		if (!this.nodeSelection) return;
+		const threshold = this.plugin.settings.labelScale;
+		const k = this.currentZoomScale;
+		const opacity = Math.max(0, Math.min(1, (k - threshold) / 0.5));
+		this.nodeSelection.selectAll<SVGTextElement, GraphNode>(".node-label")
+			.style("opacity", opacity);
 	}
 
 	private toggleHighlight(

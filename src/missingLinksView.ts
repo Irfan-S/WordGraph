@@ -30,6 +30,7 @@ export class MissingLinksView extends ItemView {
 	private linkSelection: LinkSel | null = null;
 	private highlightedNode: string | null = null;
 	private panelOpen = true;
+	private currentZoomScale = 1;
 
 	constructor(leaf: WorkspaceLeaf, plugin: WordGraphPlugin) {
 		super(leaf);
@@ -140,9 +141,43 @@ export class MissingLinksView extends ItemView {
 			.scaleExtent([0.1, 8])
 			.on("zoom", (event) => {
 				g.attr("transform", event.transform.toString());
+				this.currentZoomScale = event.transform.k;
+				this.updateLabelOpacity();
 			});
 		svgSelection.call(zoomBehavior);
 		svgSelection.call(zoomBehavior.transform, zoomIdentity);
+
+		// Arrow key navigation (smooth continuous panning)
+		container.setAttribute("tabindex", "-1");
+		container.style.outline = "none";
+		svgSelection.on("mousedown.focus", () => container.focus());
+		const keysDown = new Set<string>();
+		let panFrame = 0;
+		const panLoop = () => {
+			const speed = 5 / this.currentZoomScale;
+			let dx = 0, dy = 0;
+			if (keysDown.has("ArrowUp")) dy += speed;
+			if (keysDown.has("ArrowDown")) dy -= speed;
+			if (keysDown.has("ArrowLeft")) dx += speed;
+			if (keysDown.has("ArrowRight")) dx -= speed;
+			if (dx !== 0 || dy !== 0) {
+				svgSelection.call(zoomBehavior.translateBy, dx, dy);
+			}
+			if (keysDown.size > 0) panFrame = requestAnimationFrame(panLoop);
+		};
+		this.registerDomEvent(container, "keydown", (e: KeyboardEvent) => {
+			if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+			e.preventDefault();
+			e.stopPropagation();
+			if (!keysDown.has(e.key)) {
+				keysDown.add(e.key);
+				if (keysDown.size === 1) panFrame = requestAnimationFrame(panLoop);
+			}
+		});
+		this.registerDomEvent(container, "keyup", (e: KeyboardEvent) => {
+			keysDown.delete(e.key);
+			if (keysDown.size === 0) cancelAnimationFrame(panFrame);
+		});
 
 		// Click background clears highlight
 		svgSelection.on("click", () => {
@@ -206,11 +241,14 @@ export class MissingLinksView extends ItemView {
 
 		nodeSelection
 			.on("mouseenter", (event, d) => {
+				const el = tooltip.node() as HTMLElement;
+				el.empty();
+				el.appendText(d.filePath || d.label);
+				const rect = container.getBoundingClientRect();
 				tooltip
 					.style("display", "block")
-					.html(d.filePath || d.label)
-					.style("left", event.offsetX + 12 + "px")
-					.style("top", event.offsetY - 10 + "px");
+					.style("left", event.clientX - rect.left + 12 + "px")
+					.style("top", event.clientY - rect.top - 10 + "px");
 			})
 			.on("mouseleave", () => {
 				tooltip.style("display", "none");
@@ -234,11 +272,16 @@ export class MissingLinksView extends ItemView {
 			.on("mouseenter", (event, d) => {
 				const words = d.sharedWords?.join(", ") || "";
 				const sim = d.similarity?.toFixed(2) || "?";
+				const el = tooltip.node() as HTMLElement;
+				el.empty();
+				el.createEl("strong", { text: `Similarity: ${sim}` });
+				el.createEl("br");
+				el.appendText(`Shared words: ${words}`);
+				const rect = container.getBoundingClientRect();
 				tooltip
 					.style("display", "block")
-					.html(`<strong>Similarity: ${sim}</strong><br>Shared words: ${words}`)
-					.style("left", event.offsetX + 12 + "px")
-					.style("top", event.offsetY - 10 + "px");
+					.style("left", event.clientX - rect.left + 12 + "px")
+					.style("top", event.clientY - rect.top - 10 + "px");
 			})
 			.on("mouseleave", () => {
 				tooltip.style("display", "none");
@@ -260,7 +303,7 @@ export class MissingLinksView extends ItemView {
 			)
 			.force("charge", forceManyBody().strength(-s.repelForce))
 			.force("center", forceCenter(width / 2, height / 2).strength(s.centerForce))
-			.force("collide", forceCollide<GraphNode>().radius(5 * s.nodeScale + 2))
+			.force("collide", forceCollide<GraphNode>().radius(5 * s.nodeScale + Math.min(30, 300 / (this.data.nodes.length || 1))))
 			.on("tick", () => {
 				linkSelection
 					.attr("x1", (d) => ((d.source as GraphNode).x ?? 0))
@@ -271,6 +314,15 @@ export class MissingLinksView extends ItemView {
 			});
 
 		this.buildControlPanel(container);
+	}
+
+	private updateLabelOpacity(): void {
+		if (!this.nodeSelection) return;
+		const threshold = this.plugin.settings.labelScale;
+		const k = this.currentZoomScale;
+		const opacity = Math.max(0, Math.min(1, (k - threshold) / 0.5));
+		this.nodeSelection.selectAll<SVGTextElement, GraphNode>(".node-label")
+			.style("opacity", opacity);
 	}
 
 	private toggleNodeHighlight(
@@ -373,9 +425,14 @@ export class MissingLinksView extends ItemView {
 			if (this.nodeSelection && this.simulation) {
 				this.nodeSelection.select("circle").attr("r", 5 * v);
 				this.nodeSelection.select("text").attr("dx", 5 * v + 3);
-				this.simulation.force("collide", forceCollide<GraphNode>().radius(5 * v + 2));
+				this.simulation.force("collide", forceCollide<GraphNode>().radius(5 * v + Math.min(30, 300 / ((this.data?.nodes.length) || 1))));
 				this.simulation.alpha(0.3).restart();
 			}
+		});
+
+		this.addSlider(body, "Label zoom threshold", s.labelScale, 0, 2, 0.1, (v) => {
+			this.plugin.settings.labelScale = v;
+			this.updateLabelOpacity();
 		});
 
 		// Label toggle
@@ -393,6 +450,12 @@ export class MissingLinksView extends ItemView {
 				});
 			}
 			this.plugin.saveSettings();
+		});
+
+		// Rebuild button
+		const rebuildBtn = body.createEl("button", { text: "Rebuild graph", cls: "wg-rebuild-btn" });
+		rebuildBtn.addEventListener("click", () => {
+			this.plugin.buildGraph();
 		});
 
 		body.addEventListener("mouseup", () => {
