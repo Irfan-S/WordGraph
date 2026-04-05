@@ -1,0 +1,9 @@
+{
+  "id": "word-graph",
+  "name": "WordGraph",
+  "version": "1.0.0",
+  "minAppVersion": "0.15.0",
+  "description": "Surfaces rare, meaningful words across your vault using TF-IDF scoring and visualizes word-based connections in a custom force-directed graph view.",
+  "author": "Irfan",
+  "isDesktopOnly": false
+}
